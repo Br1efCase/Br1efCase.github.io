@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1210">
+  <meta name="description" content="A private-by-design file safety checker prototype. Malware scanning is not connected yet.">
+  <title>Sentinel — File Safety</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1210;
+      --panel: #111b17;
+      --panel-raised: #15221c;
+      --line: #283a30;
+      --text: #edf5ef;
+      --muted: #9aada1;
+      --green: #9ce7b0;
+      --green-dark: #193b27;
+      --amber: #f0c879;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      background: radial-gradient(ellipse at 50% -18%, #1a3426 0, transparent 53%), var(--bg);
+      color: var(--text);
+      font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; }
+    .shell { width: min(100% - 40px, 1050px); margin-inline: auto; }
+    header { height: 82px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #ffffff0d; }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 720; letter-spacing: .01em; }
+    .brand-mark { width: 31px; height: 31px; display: grid; place-items: center; border: 1px solid #72bc85; border-radius: 10px; color: var(--green); background: #193124; }
+    .brand-mark svg { width: 18px; height: 18px; }
+    .prototype { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #55462a; border-radius: 999px; background: #261f13; color: var(--amber); font-size: 12px; font-weight: 650; }
+    .prototype::before { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); content: ""; }
+    main { padding: 74px 0 80px; }
+    .intro { max-width: 690px; margin: 0 auto 34px; text-align: center; }
+    .eyebrow { margin: 0 0 12px; color: var(--green); font-size: 12px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(36px, 6vw, 58px); line-height: 1.08; letter-spacing: -.045em; }
+    .intro-copy { max-width: 555px; margin: 18px auto 0; color: var(--muted); font-size: 17px; }
+    .scanner { max-width: 690px; margin: 0 auto; padding: 13px; border: 1px solid var(--line); border-radius: 19px; background: #111b17e8; box-shadow: 0 25px 80px #0005; }
+    .dropzone { min-height: 285px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px 20px; border: 1px dashed #496451; border-radius: 12px; background: linear-gradient(145deg, #16231c, #111a16); text-align: center; transition: border-color .15s, background .15s; }
+    .dropzone.dragover { border-color: var(--green); background: #1a2c20; }
+    .upload-icon { width: 54px; height: 54px; display: grid; place-items: center; margin-bottom: 17px; border: 1px solid #35533d; border-radius: 16px; background: #1b3022; color: var(--green); }
+    .upload-icon svg { width: 25px; height: 25px; }
+    .dropzone h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    .dropzone p { margin: 7px 0 19px; color: var(--muted); font-size: 14px; }
+    .choose { padding: 10px 16px; border: 1px solid #acd9b4; border-radius: 9px; background: var(--green); color: #102015; cursor: pointer; font-size: 14px; font-weight: 750; transition: background .15s, transform .15s; }
+    .choose:hover { transform: translateY(-1px); background: #b7f2c5; }
+    .choose:focus-visible, .remove:focus-visible { outline: 3px solid #edf5ef; outline-offset: 3px; }
+    .hint { margin: 15px 0 0 !important; color: #71847a !important; font-size: 12px !important; }
+    .file-info { width: min(100%, 430px); display: none; align-items: center; gap: 12px; margin-top: 20px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #0e1712; text-align: left; }
+    .file-info.visible { display: flex; }
+    .file-icon { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 9px; background: var(--green-dark); color: var(--green); font-size: 12px; font-weight: 800; }
+    .file-meta { min-width: 0; flex: 1; }
+    .file-name { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .file-size { color: var(--muted); font-size: 12px; }
+    .remove { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .status { display: none; width: min(100%, 430px); margin-top: 10px; padding: 11px 13px; border: 1px solid #55462a; border-radius: 9px; background: #261f13; color: #e8d5ad; font-size: 13px; text-align: left; }
+    .status.visible { display: block; }
+    .privacy { display: flex; justify-content: center; gap: 8px; margin: 20px 10px 7px; color: #a7b6ac; font-size: 13px; text-align: center; }
+    .privacy svg { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; color: var(--green); }
+    .features { max-width: 760px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; margin: 45px auto 0; }
+    .feature { padding: 17px 18px; border: 1px solid #ffffff10; border-radius: 12px; background: #101914a8; }
+    .feature strong { display: block; margin-bottom: 5px; font-size: 13px; }
+    .feature span { color: var(--muted); font-size: 12px; }
+    footer { padding: 20px 0 28px; border-top: 1px solid #ffffff0d; color: #71847a; font-size: 12px; text-align: center; }
+    @media (max-width: 620px) {
+      .shell { width: min(100% - 28px, 1050px); }
+      header { height: 70px; }
+      main { padding: 54px 0 58px; }
+      .intro-copy { font-size: 15px; }
+      .scanner { padding: 9px; }
+      .dropzone { min-height: 275px; padding: 24px 14px; }
+      .features { grid-template-columns: 1fr; gap: 9px; margin-top: 28px; }
+      .feature { padding: 13px 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <header class="shell">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 19 6v5c0 4.7-2.9 8.1-7 10-4.1-1.9-7-5.3-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      Sentinel
+    </div>
+    <span class="prototype">Prototype</span>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">File safety, made simple</p>
+      <h1 id="page-title">Check before<br>you open.</h1>
+      <p class="intro-copy">Choose a file to get started. A malware scanning service has not been connected yet, so this prototype will not scan or upload files.</p>
+    </section>
+
+    <section class="scanner" aria-label="File selection">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose a file or drop one here">
+        <div class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <h2>Drop a file to check it</h2>
+        <p>or select a file from your device</p>
+        <button class="choose" id="choose" type="button">Choose a file</button>
+        <p class="hint">Any file type · Files are not sent anywhere</p>
+        <input id="file-input" type="file" hidden>
+        <div class="file-info" id="file-info" aria-live="polite">
+          <span class="file-icon" aria-hidden="true">FILE</span>
+          <span class="file-meta"><span class="file-name" id="file-name"></span><br><span class="file-size" id="file-size"></span></span>
+          <button class="remove" id="remove" type="button" aria-label="Remove selected file">Remove</button>
+        </div>
+        <div class="status" id="status" role="status">No scan was performed. Connect a scanning service before relying on this site for malware detection.</div>
+      </div>
+      <p class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3m-12 0h14v11H5V10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 14v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Privacy first: this prototype only reads the file name and size in your browser. It does not read, upload, or scan the file.</span></p>
+    </section>
+
+    <section class="features" aria-label="Prototype details">
+      <div class="feature"><strong>Private by default</strong><span>Your file contents stay untouched in this prototype.</span></div>
+      <div class="feature"><strong>Scanning integration pending</strong><span>A trusted scanning API or backend is needed for real results.</span></div>
+      <div class="feature"><strong>Clear status</strong><span>This page will never show a clean result without an actual scan.</span></div>
+    </section>
+  </main>
+  <footer class="shell">Sentinel File Safety · Prototype only — not a malware detection service</footer>
+  <script>
+    const input = document.getElementById('file-input');
+    const zone = document.getElementById('dropzone');
+    const fileInfo = document.getElementById('file-info');
+    const status = document.getElementById('status');
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return `${bytes} bytes`;
+      const units = ['KB', 'MB', 'GB', 'TB'];
+      let size = bytes / 1024;
+      let unit = 0;
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit += 1;
+      }
+      return `${size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
+    }
+
+    function showFile(file) {
+      if (!file) return;
+      document.getElementById('file-name').textContent = file.name;
+      document.getElementById('file-size').textContent = formatSize(file.size);
+      fileInfo.classList.add('visible');
+      status.classList.add('visible');
+    }
+
+    function clearFile() {
+      input.value = '';
+      fileInfo.classList.remove('visible');
+      status.classList.remove('visible');
+    }
+
+    document.getElementById('choose').addEventListener('click', () => input.click());
+    input.addEventListener('change', () => showFile(input.files[0]));
+    document.getElementById('remove').addEventListener('click', clearFile);
+    zone.addEventListener('keydown', (event) => {
+      if (event.target === zone && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        input.click();
+      }
+    });
+    zone.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      zone.classList.add('dragover');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      if (!zone.contains(event.relatedTarget)) zone.classList.remove('dragover');
+    });
+    zone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      zone.classList.remove('dragover');
+      showFile(event.dataTransfer.files[0]);
+    });
+  </script>
+</body>
+</html>
