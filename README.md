@@ -1,11 +1,17 @@
 # Sentinel File Safety
 
-A static GitHub Pages prototype for a future file malware-checking service.
+A GitHub Pages prototype for a future file malware-checking service, with a separate backend scaffold under `backend/`.
 
-## Important
+## Current status
 
-This version **does not scan or upload files**. It only displays the selected file's name and size in your browser. Do not rely on it for malware detection. Real scanning requires a trusted scanning service and a secure backend; do not put a private API key in this public site's JavaScript.
+The public website is still a UI prototype. It does not upload or scan files. The backend `/scan` endpoint intentionally returns `503` until real scanner integrations and safe upload handling are implemented.
+
+## Planned scanner architecture
+
+The backend is intended to orchestrate ClamAV, OPSWAT MetaDefender Cloud, and VirusTotal, then return an individual result for each provider plus an overall status. It is not connected to any provider yet and contains no API keys.
+
+Before enabling uploads, review each provider's terms, quotas, retention, and sample-sharing behavior. Submitting files to external services can disclose them. Keep API keys only in the backend host's secret store—never in this public repository or the GitHub Pages frontend.
 
 ## GitHub Pages
 
-In the repository, open **Settings → Pages**, choose **Deploy from a branch**, select `main` and `/(root)`, and save. The site will be available at `https://Br1efCase.github.io/` after Pages finishes publishing.
+The static page is served from `https://Br1efCase.github.io/`. Pages can be configured at **Settings → Pages → Deploy from a branch → `main` → `/(root)`**.
