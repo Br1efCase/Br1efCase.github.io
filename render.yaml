@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: sentinel-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: SENTINEL_ALLOWED_ORIGINS
+        value: https://br1efcase.github.io
