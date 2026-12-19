@@ -18,4 +18,4 @@ RUN echo "f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2  tool
 ENV SENTINEL_CFR_JAR=/app/tools/cfr-0.152.jar
 USER appuser
 EXPOSE 8080
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
