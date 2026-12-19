@@ -96,7 +96,7 @@ app.add_middleware(UploadBodyLimitMiddleware)
 
 
 def _safe_file_name(name):
-    normalized = (name or "uploaded.jar").replace("\", "/").split("/")[-1]
+    normalized = (name or "uploaded.jar").replace(chr(92), "/").split("/")[-1]
     normalized = "".join(char for char in normalized if char.isprintable())[:180]
     return normalized or "uploaded.jar"
 
