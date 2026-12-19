@@ -1,9 +1,11 @@
+import asyncio
 import io
 import struct
 import unittest
 import zipfile
 
 from app.analyzer import AnalysisError, analyze_jar, parse_class, validated_class_archive
+from app import main
 
 
 def _class_file():
@@ -99,6 +101,45 @@ class AnalyzerTests(unittest.TestCase):
         }))
         with zipfile.ZipFile(io.BytesIO(sanitized)) as archive:
             self.assertEqual(archive.namelist(), ["sample/A.class"])
+
+
+class UploadRateLimitTests(unittest.TestCase):
+    def test_upload_rate_limit_rejects_excess_requests_with_retry_header(self):
+        client_ip = "test-rate-limit-client"
+        main._upload_requests.pop(client_ip, None)
+        messages = []
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        middleware = main.UploadBodyLimitMiddleware(app)
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/scan",
+            "client": (client_ip, 12345),
+            "headers": [(b"origin", b"https://br1efcase.github.io")],
+        }
+        try:
+            for _ in range(main.MAX_UPLOAD_REQUESTS_PER_HOUR):
+                asyncio.run(middleware(scope, receive, send))
+            messages.clear()
+            asyncio.run(middleware(scope, receive, send))
+        finally:
+            main._upload_requests.pop(client_ip, None)
+
+        response = messages[0]
+        self.assertEqual(response["status"], 429)
+        headers = dict(response["headers"])
+        self.assertIn(b"retry-after", headers)
+        self.assertEqual(headers[b"access-control-allow-origin"], b"https://br1efcase.github.io")
 
 
 if __name__ == "__main__":
