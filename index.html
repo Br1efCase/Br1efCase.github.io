@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1210">
-  <meta name="description" content="A private-by-design file safety checker prototype. Malware scanning is not connected yet.">
+  <meta name="description" content="Offline static analysis for Java archives.">
+  <meta name="sentinel-api" content="">
   <title>Sentinel — File Safety</title>
   <style>
     :root {
@@ -61,8 +62,31 @@
     .remove { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
     .status { display: none; width: min(100%, 430px); margin-top: 10px; padding: 11px 13px; border: 1px solid #55462a; border-radius: 9px; background: #261f13; color: #e8d5ad; font-size: 13px; text-align: left; }
     .status.visible { display: block; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
+    .action { padding: 10px 16px; border: 1px solid #acd9b4; border-radius: 9px; background: var(--green); color: #102015; cursor: pointer; font-size: 14px; font-weight: 750; }
+    .action.secondary { border-color: #496451; background: #16231c; color: var(--text); }
+    .action:disabled { cursor: not-allowed; opacity: .48; }
+    .action:focus-visible { outline: 3px solid #edf5ef; outline-offset: 3px; }
     .privacy { display: flex; justify-content: center; gap: 8px; margin: 20px 10px 7px; color: #a7b6ac; font-size: 13px; text-align: center; }
     .privacy svg { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; color: var(--green); }
+    .results { max-width: 900px; margin: 38px auto 0; }
+    .results[hidden], .source-action[hidden] { display: none; }
+    .report-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .report-heading h2 { margin: 0; font-size: 24px; }
+    .risk { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--green); font-size: 12px; font-weight: 750; text-transform: uppercase; }
+    .risk.moderate { border-color: #66532c; color: var(--amber); }
+    .risk.elevated { border-color: #70403c; color: #ffaaa1; }
+    .report-summary { margin: 0 0 15px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+    .report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .report-panel { min-width: 0; padding: 15px 16px; border: 1px solid var(--line); border-radius: 11px; background: #101914d9; }
+    .report-panel h3 { margin: 0 0 9px; font-size: 14px; }
+    .report-panel p { margin: 5px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .report-panel ul { margin: 0; padding-left: 19px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .report-panel li + li { margin-top: 6px; }
+    .report-panel .empty { color: #a7b6ac; }
+    .report-warning { margin-top: 13px; padding: 13px 15px; border: 1px solid #55462a; border-radius: 10px; background: #261f13; color: #e8d5ad; font-size: 13px; }
+    .source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 15px; }
+    .source-note { color: var(--muted); font-size: 12px; }
     .features { max-width: 760px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; margin: 45px auto 0; }
     .feature { padding: 17px 18px; border: 1px solid #ffffff10; border-radius: 12px; background: #101914a8; }
     .feature strong { display: block; margin-bottom: 5px; font-size: 13px; }
@@ -77,6 +101,8 @@
       .dropzone { min-height: 275px; padding: 24px 14px; }
       .features { grid-template-columns: 1fr; gap: 9px; margin-top: 28px; }
       .feature { padding: 13px 15px; }
+      .report-grid { grid-template-columns: 1fr; }
+      .report-heading h2 { font-size: 21px; }
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
   </style>
@@ -87,45 +113,69 @@
       <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 19 6v5c0 4.7-2.9 8.1-7 10-4.1-1.9-7-5.3-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       Sentinel
     </div>
-    <span class="prototype">Prototype</span>
+    <span class="prototype">Static analysis</span>
   </header>
   <main class="shell">
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">File safety, made simple</p>
       <h1 id="page-title">Check before<br>you open.</h1>
-      <p class="intro-copy">Choose a file to get started. A malware scanning service has not been connected yet, so this prototype will not scan or upload files.</p>
+      <p class="intro-copy">Inspect a Java archive for suspicious embedded files, network indicators, and behavior patterns—without running it.</p>
     </section>
 
     <section class="scanner" aria-label="File selection">
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose a file or drop one here">
+      <div class="dropzone" id="dropzone" aria-label="Drop a JAR file here">
         <div class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <h2>Drop a file to check it</h2>
-        <p>or select a file from your device</p>
+        <h2>Drop a JAR to analyze</h2>
+        <p>or select a Java archive from your device</p>
         <button class="choose" id="choose" type="button">Choose a file</button>
-        <p class="hint">Any file type · Files are not sent anywhere</p>
-        <input id="file-input" type="file" hidden>
+        <p class="hint">.jar only · 20 MiB maximum · uploaded to the configured analysis backend</p>
+        <input id="file-input" type="file" accept=".jar,application/java-archive" hidden>
         <div class="file-info" id="file-info" aria-live="polite">
           <span class="file-icon" aria-hidden="true">FILE</span>
           <span class="file-meta"><span class="file-name" id="file-name"></span><br><span class="file-size" id="file-size"></span></span>
-          <button class="remove" id="remove" type="button" aria-label="Remove selected file">Remove</button>
         </div>
-        <div class="status" id="status" role="status">No scan was performed. Connect a scanning service before relying on this site for malware detection.</div>
       </div>
-      <p class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3m-12 0h14v11H5V10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 14v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Privacy first: this prototype only reads the file name and size in your browser. It does not read, upload, or scan the file.</span></p>
+      <div class="actions">
+        <button class="action" id="analyze" type="button" disabled>Analyze JAR</button>
+        <button class="action secondary" id="remove" type="button" disabled>Remove file</button>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <p class="privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3m-12 0h14v11H5V10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 14v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>The backend analyzes files in memory, does not execute them, and does not send them to external services. Configure and trust your backend before uploading private files.</span></p>
     </section>
 
-    <section class="features" aria-label="Prototype details">
-      <div class="feature"><strong>Private by default</strong><span>Your file contents stay untouched in this prototype.</span></div>
-      <div class="feature"><strong>Scanning integration pending</strong><span>A trusted scanning API or backend is needed for real results.</span></div>
-      <div class="feature"><strong>Clear status</strong><span>This page will never show a clean result without an actual scan.</span></div>
+    <section class="results" id="results" aria-labelledby="report-title" hidden>
+      <div class="report-heading">
+        <h2 id="report-title">Static analysis report</h2>
+        <span class="risk" id="risk"></span>
+      </div>
+      <p class="report-summary" id="summary"></p>
+      <div class="report-grid" id="report-grid"></div>
+      <div class="report-warning">Static analysis is not an antivirus verdict. A low indicator count does not prove a JAR is safe. Network destinations shown here are extracted references only; Sentinel does not contact them.</div>
+      <div class="source-row">
+        <button class="action source-action" id="download-source" type="button" hidden>Download decompiled source</button>
+        <span class="source-note" id="source-note"></span>
+      </div>
+    </section>
+    <section class="features" aria-label="Analysis details">
+      <div class="feature"><strong>No execution</strong><span>JAR contents are inspected as data. Suspicious classes are never launched.</span></div>
+      <div class="feature"><strong>Network indicators</strong><span>Embedded addresses and networking API references are reported, never contacted.</span></div>
+      <div class="feature"><strong>Decompiler output</strong><span>Java source is approximate; renaming is heuristic and encrypted content may remain hidden.</span></div>
     </section>
   </main>
-  <footer class="shell">Sentinel File Safety · Prototype only — not a malware detection service</footer>
+  <footer class="shell">Sentinel File Safety · Static indicators only — not an antivirus verdict</footer>
   <script>
     const input = document.getElementById('file-input');
     const zone = document.getElementById('dropzone');
     const fileInfo = document.getElementById('file-info');
     const status = document.getElementById('status');
+    const analyzeButton = document.getElementById('analyze');
+    const removeButton = document.getElementById('remove');
+    const sourceButton = document.getElementById('download-source');
+    const results = document.getElementById('results');
+    const reportGrid = document.getElementById('report-grid');
+    const apiBase = document.querySelector('meta[name="sentinel-api"]').content.trim().replace(/\/+$/, '');
+    let selectedFile = null;
+    let busy = false;
 
     function formatSize(bytes) {
       if (bytes < 1024) return `${bytes} bytes`;
@@ -139,29 +189,207 @@
       return `${size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
     }
 
+    function setStatus(message) {
+      status.textContent = message;
+      status.classList.toggle('visible', Boolean(message));
+    }
+
     function showFile(file) {
       if (!file) return;
+      results.hidden = true;
+      sourceButton.hidden = true;
+      if (!file.name.toLowerCase().endsWith('.jar')) {
+        selectedFile = null;
+        fileInfo.classList.remove('visible');
+        analyzeButton.disabled = true;
+        removeButton.disabled = true;
+        setStatus('Choose a .jar file. Other file types are not accepted.');
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        selectedFile = null;
+        fileInfo.classList.remove('visible');
+        analyzeButton.disabled = true;
+        removeButton.disabled = true;
+        setStatus('This file exceeds the 20 MiB upload limit.');
+        return;
+      }
+      selectedFile = file;
       document.getElementById('file-name').textContent = file.name;
       document.getElementById('file-size').textContent = formatSize(file.size);
       fileInfo.classList.add('visible');
-      status.classList.add('visible');
+      analyzeButton.disabled = false;
+      removeButton.disabled = false;
+      setStatus(apiBase ? '' : 'Analysis backend is not configured. Set the sentinel-api meta tag before uploading.');
     }
 
     function clearFile() {
+      selectedFile = null;
       input.value = '';
       fileInfo.classList.remove('visible');
-      status.classList.remove('visible');
+      analyzeButton.disabled = true;
+      removeButton.disabled = true;
+      results.hidden = true;
+      sourceButton.hidden = true;
+      document.getElementById('source-note').textContent = '';
+      setStatus('');
+    }
+
+    function addPanel(title, items, emptyMessage) {
+      const panel = document.createElement('article');
+      panel.className = 'report-panel';
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      panel.appendChild(heading);
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty';
+        empty.textContent = emptyMessage || 'No matching indicators found.';
+        panel.appendChild(empty);
+      } else {
+        const list = document.createElement('ul');
+        items.forEach((item) => {
+          const entry = document.createElement('li');
+          entry.textContent = item;
+          list.appendChild(entry);
+        });
+        panel.appendChild(list);
+      }
+      reportGrid.appendChild(panel);
+    }
+
+    function displayReport(report) {
+      reportGrid.replaceChildren();
+      const risk = document.getElementById('risk');
+      risk.textContent = report.analysis.risk_level;
+      risk.className = `risk ${report.analysis.risk_level}`;
+      document.getElementById('summary').textContent = report.analysis.summary;
+
+      addPanel('File and class summary', [
+        `File: ${report.file.name}`,
+        `Size: ${formatSize(report.file.size)}`,
+        `SHA-256: ${report.file.sha256}`,
+        `Classes parsed: ${report.classes.parsed} of ${report.classes.count}`,
+        `Text resources checked: ${report.resources.text_files_scanned}`,
+        `Main class: ${report.classes.main_class || 'not declared'}`,
+        `Analysis completeness: ${report.analysis.completeness}`
+      ]);
+      const payloads = report.payload_drops.files.map((item) =>
+        `${item.path} — ${item.type}, ${formatSize(item.size)}`
+      );
+      payloads.push(...report.payload_drops.dropper_related_apis.map((api) =>
+        `Dropper-related API reference: ${api}`
+      ));
+      addPanel('Embedded payload-like files', payloads, 'No known executable/script resources or dropper APIs were found.');
+      addPanel('Network API references', report.network.api_references.map((item) =>
+        `${item.api}: ${item.evidence}`
+      ), 'No known networking API references matched.');
+      addPanel('Embedded network indicators', report.network.indicators.map((item) =>
+        `${item.type}: ${item.value}`
+      ), 'No embedded IP, domain, or URL origin was identified.');
+      addPanel('HTTP method strings', report.network.http_method_literals,
+        'No common HTTP request-method strings were found.');
+      addPanel('Behavior indicators', report.behaviors.map((item) =>
+        `${item.title}: ${item.description} Evidence: ${item.evidence.join(', ')}`
+      ), 'No behavior rules matched; this does not prove the JAR is safe.');
+      const obfuscation = report.obfuscation.indicators.length
+        ? report.obfuscation.indicators
+        : ['No strong obfuscation heuristics matched.'];
+      obfuscation.push(report.obfuscation.note);
+      addPanel('Obfuscation heuristics', obfuscation);
+      addPanel('Manifest', Object.entries(report.manifest).map(([key, value]) => `${key}: ${value}`),
+        'No relevant manifest attributes found.');
+      addPanel('Analysis limitations', report.limitations);
+
+      document.getElementById('source-note').textContent = report.source_download_enabled
+        ? 'CFR reconstructs approximate Java source and applies heuristic renaming.'
+        : 'Source export is unavailable: the backend has no configured Java decompiler.';
+      sourceButton.hidden = !report.source_download_enabled;
+      results.hidden = false;
+      results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function postSelectedFile(path) {
+      if (!apiBase) throw new Error('Analysis backend is not configured. Set the sentinel-api meta tag.');
+      const form = new FormData();
+      form.append('file', selectedFile, selectedFile.name);
+      const response = await fetch(`${apiBase}${path}`, { method: 'POST', body: form });
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch (error) {
+        throw new Error(`Backend returned an unreadable response (${response.status}).`);
+      }
+      if (!response.ok) {
+        throw new Error(payload.detail || `Analysis failed (${response.status}).`);
+      }
+      return payload;
+    }
+
+    async function analyze() {
+      if (!selectedFile || busy) return;
+      busy = true;
+      results.hidden = true;
+      sourceButton.hidden = true;
+      analyzeButton.disabled = true;
+      removeButton.disabled = true;
+      setStatus('Analyzing the JAR without executing it…');
+      try {
+        const report = await postSelectedFile('/scan');
+        displayReport(report);
+        setStatus('Static analysis complete. Review the limitations before interpreting the results.');
+      } catch (error) {
+        setStatus(error.message);
+      } finally {
+        busy = false;
+        analyzeButton.disabled = !selectedFile;
+        removeButton.disabled = !selectedFile;
+      }
+    }
+
+    async function downloadSource() {
+      if (!selectedFile || busy) return;
+      busy = true;
+      sourceButton.disabled = true;
+      setStatus('Decompiling class files. The JAR will not be executed…');
+      try {
+        if (!apiBase) throw new Error('Analysis backend is not configured.');
+        const form = new FormData();
+        form.append('file', selectedFile, selectedFile.name);
+        const response = await fetch(`${apiBase}/decompile`, { method: 'POST', body: form });
+        if (!response.ok) {
+          let message = `Decompilation failed (${response.status}).`;
+          try {
+            const payload = await response.json();
+            message = payload.detail || message;
+          } catch (error) {
+            // Keep the HTTP status message when the backend response is not JSON.
+          }
+          throw new Error(message);
+        }
+        const blob = await response.blob();
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = `${selectedFile.name.replace(/\.jar$/i, '')}-decompiled-source.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus('Decompiled source downloaded. The output is approximate and may not reverse all obfuscation.');
+      } catch (error) {
+        setStatus(error.message);
+      } finally {
+        busy = false;
+        sourceButton.disabled = false;
+      }
     }
 
     document.getElementById('choose').addEventListener('click', () => input.click());
     input.addEventListener('change', () => showFile(input.files[0]));
-    document.getElementById('remove').addEventListener('click', clearFile);
-    zone.addEventListener('keydown', (event) => {
-      if (event.target === zone && (event.key === 'Enter' || event.key === ' ')) {
-        event.preventDefault();
-        input.click();
-      }
-    });
+    removeButton.addEventListener('click', clearFile);
+    analyzeButton.addEventListener('click', analyze);
+    sourceButton.addEventListener('click', downloadSource);
     zone.addEventListener('dragover', (event) => {
       event.preventDefault();
       zone.classList.add('dragover');
