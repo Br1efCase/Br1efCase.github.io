@@ -1,27 +1,33 @@
-# Sentinel backend scaffold
+# Sentinel static analysis API
 
-This is a minimal, separately hosted API scaffold. **It does not scan files yet.** The `/scan` route intentionally returns HTTP 503; no file is accepted, stored, or sent to a scanner. Do not connect the public page to it until provider integrations, authentication, rate limiting, upload limits, and privacy/consent controls are implemented and tested.
+The API inspects Java archive contents without executing them. It reports class-file API references, embedded IP/domain/URL indicators, payload-like resources, manifest metadata, and heuristic obfuscation indicators. The /decompile route uses the bundled CFR decompiler to return approximate reconstructed Java source.
 
-## Local run
+The scanner does not connect to addresses found in uploaded files, contact reputation services, or intentionally persist uploads. It is not an antivirus verdict, and static analysis cannot confirm runtime behavior or prove a JAR is safe.
+
+## Run locally
 
 Requires Docker Compose:
 
-```sh
-docker compose up --build
-```
 
-Check the service:
+def docker compose up --build
 
-```sh
-curl http://127.0.0.1:8080/health
-```
+The API listens on http://127.0.0.1:8080 from the host:
 
-The API binds to loopback only for local development. Do not expose it directly to the internet as-is.
 
-## Planned provider work
+def Invoke-RestMethod http://127.0.0.1:8080/health
 
-- **ClamAV:** run a maintained ClamAV daemon in a private network and scan in an isolated worker.
-- **OPSWAT MetaDefender Cloud:** call from the backend using a server-side API key.
-- **VirusTotal:** call from the backend using a server-side API key. Check its current API terms and whether submitted samples may be shared before enabling this provider.
+The sample Compose configuration uses an internal Docker network with no external route, a read-only container filesystem, a non-root user, resource limits, and a 20 MiB upload cap. It is intended for local use, not direct public deployment.
 
-Never commit credentials. When integrations are implemented, configure keys through the backend host's secret manager. GitHub Pages is static hosting and cannot safely hold API keys or run these scanners.
+## Endpoints
+
+- GET /health reports whether analysis and decompilation are configured.
+- POST /scan accepts a multipart file field containing a .jar and returns a JSON static-analysis report.
+- POST /decompile accepts a multipart file field and returns a ZIP of reconstructed .java source files.
+
+The decompiler has a 45-second timeout, memory cap, class-only sanitized input archive, and output limits. SENTINEL_CFR_JAR and SENTINEL_JAVA can override the default decompiler and Java executable.
+
+## Browser access and production deployment
+
+The default CORS origin is https://br1efcase.github.io. Set SENTINEL_ALLOWED_ORIGINS to a comma-separated list of exact frontend origins when testing or deploying. CORS is not authentication.
+
+Before making this API publicly available, add authentication, request rate limiting, per-user quotas, monitoring, HTTPS, and a deployment-specific review of resource limits and file handling. Keep uploaded JARs private and confirm the user's consent before processing them.
