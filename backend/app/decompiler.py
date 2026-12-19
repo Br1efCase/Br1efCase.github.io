@@ -39,7 +39,7 @@ def source_download(data, file_name):
         input_jar.write_bytes(safe_classes)
         command = [
             java,
-            "-Xmx384m",
+            "-Xmx256m",
             "-jar",
             str(cfr_path.resolve()),
             str(input_jar),
