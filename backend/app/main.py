@@ -1,6 +1,9 @@
 import os
 import re
 import shutil
+import time
+from collections import defaultdict, deque
+from json import dumps
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -18,12 +21,15 @@ from .decompiler import (
 
 MAX_UPLOAD_BYTES = MAX_ARCHIVE_BYTES
 MAX_HTTP_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
+MAX_UPLOAD_REQUESTS_PER_HOUR = 20
+UPLOAD_RATE_WINDOW_SECONDS = 60 * 60
 DEFAULT_ALLOWED_ORIGINS = "https://br1efcase.github.io"
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("SENTINEL_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
     if origin.strip()
 ]
+_upload_requests = defaultdict(deque)
 
 
 class UploadTooLarge(Exception):
@@ -38,6 +44,36 @@ class UploadBodyLimitMiddleware:
         if scope["type"] != "http" or scope.get("path") not in ("/scan", "/decompile"):
             await self.app(scope, receive, send)
             return
+
+        if scope.get("method") == "POST":
+            client = scope.get("client")
+            client_ip = client[0] if client else "unknown"
+            now = time.monotonic()
+            requests = _upload_requests[client_ip]
+            cutoff = now - UPLOAD_RATE_WINDOW_SECONDS
+            while requests and requests[0] <= cutoff:
+                requests.popleft()
+            if len(requests) >= MAX_UPLOAD_REQUESTS_PER_HOUR:
+                retry_after = max(
+                    1,
+                    int(requests[0] + UPLOAD_RATE_WINDOW_SECONDS - now),
+                )
+                await self._reject(
+                    scope,
+                    send,
+                    status_code=429,
+                    detail="Upload rate limit reached. Try again later.",
+                    retry_after=retry_after,
+                )
+                return
+            requests.append(now)
+
+            if len(_upload_requests) > 10000:
+                for address, timestamps in list(_upload_requests.items()):
+                    while timestamps and timestamps[0] <= cutoff:
+                        timestamps.popleft()
+                    if not timestamps:
+                        del _upload_requests[address]
 
         headers = dict(scope.get("headers", []))
         try:
@@ -63,8 +99,15 @@ class UploadBodyLimitMiddleware:
         except UploadTooLarge:
             await self._reject(scope, send)
 
-    async def _reject(self, scope, send):
-        body = b'{"detail":"Request exceeds the upload size limit."}'
+    async def _reject(
+        self,
+        scope,
+        send,
+        status_code=413,
+        detail="Request exceeds the upload size limit.",
+        retry_after=None,
+    ):
+        body = dumps({"detail": detail}).encode("utf-8")
         response_headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode("ascii")),
@@ -73,7 +116,9 @@ class UploadBodyLimitMiddleware:
         if origin in ALLOWED_ORIGINS:
             response_headers.append((b"access-control-allow-origin", origin.encode("latin-1")))
             response_headers.append((b"vary", b"Origin"))
-        await send({"type": "http.response.start", "status": 413, "headers": response_headers})
+        if retry_after is not None:
+            response_headers.append((b"retry-after", str(retry_after).encode("ascii")))
+        await send({"type": "http.response.start", "status": status_code, "headers": response_headers})
         await send({"type": "http.response.body", "body": body})
 
 
@@ -96,7 +141,7 @@ app.add_middleware(UploadBodyLimitMiddleware)
 
 
 def _safe_file_name(name):
-    normalized = (name or "uploaded.jar").replace(chr(92), "/").split("/")[-1]
+    normalized = (name or "uploaded.jar").replace("\\", "/").split("/")[-1]
     normalized = "".join(char for char in normalized if char.isprintable())[:180]
     return normalized or "uploaded.jar"
 
